@@ -228,6 +228,148 @@ namespace AvroConvertUnitTests
             }
         }
 
+        private static string NoticeWrittenBy(AvroLicense license, Action act)
+        {
+            var previousLicense = AvroConvert.License;
+            var previousError = Console.Error;
+            var stderr = new System.IO.StringWriter();
+            try
+            {
+                AvroConvert.License = license;
+                Console.SetError(stderr);
+                AvroConvert.ResetLicenseNoticeForTesting();
+
+                act();
+
+                return stderr.ToString();
+            }
+            finally
+            {
+                Console.SetError(previousError);
+                AvroConvert.License = previousLicense;
+            }
+        }
+
+        [Test, NonParallelizable]
+        public void NoticeHandledBy_NoLicence_WritesNothing()
+        {
+            var output = NoticeWrittenBy(null, () =>
+            {
+                AvroLicense.NoticeHandledBy("datalake-iceberg");
+                AvroLicense.NoticeHandledBy("another-product");
+                AvroConvert.EnsureLicenseNotice();
+            });
+
+            output.Should().BeEmpty();
+        }
+
+        [TestCase("avroconvert", "avroconvert", true, "could not be verified")]
+        [TestCase("avroconvert", "datalake-iceberg", false, "is for datalake-iceberg, not for AvroConvert")]
+        [TestCase("2027-10-08", "2000-01-01", false, "Renew")]
+        [NonParallelizable]
+        public void NoticeHandledBy_DeclaredLicenceWithProblem_StillWritesNotice(string payloadValue, string replacement, bool foreignSigner, string notice)
+        {
+            using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var license = AvroLicense.Parse(IssueKey(Payload.Replace(payloadValue, replacement), foreignSigner ? other : null), PublicKey);
+
+            var output = NoticeWrittenBy(license, () =>
+            {
+                AvroLicense.NoticeHandledBy("datalake-iceberg");
+                AvroConvert.EnsureLicenseNotice();
+            });
+
+            output.Should().StartWith("[AvroConvert] ").And.Contain(notice);
+        }
+
+        [Test, NonParallelizable]
+        public void NoticeHandledBy_LicenceFromEnvironmentWithProblem_StillWritesNotice()
+        {
+            var previousVariable = Environment.GetEnvironmentVariable("AVROCONVERT_LICENSE");
+            try
+            {
+                var output = NoticeWrittenBy(null, () =>
+                {
+                    // signed with the test key, so the embedded public key cannot verify it
+                    Environment.SetEnvironmentVariable("AVROCONVERT_LICENSE", IssueKey(Payload));
+                    AvroLicense.NoticeHandledBy("datalake-iceberg");
+                    AvroConvert.EnsureLicenseNotice();
+                });
+
+                output.Should().Contain("could not be verified");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("AVROCONVERT_LICENSE", previousVariable);
+            }
+        }
+
+        [Test, NonParallelizable]
+        public void NoticeHandledBy_LicenceDeclaredAfterwards_DeclaredLicenceRulesApply()
+        {
+            using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+            var output = NoticeWrittenBy(null, () =>
+            {
+                AvroLicense.NoticeHandledBy("datalake-iceberg");
+                AvroConvert.License = AvroLicense.Parse(IssueKey(Payload, other), PublicKey);
+                AvroConvert.EnsureLicenseNotice();
+            });
+
+            output.Should().Contain("could not be verified");
+        }
+
+        [Test, NonParallelizable]
+        public void NoticeHandledBy_ValidDeclaredLicence_WritesNothing()
+        {
+            var commercial = AvroLicense.Parse(IssueKey(Payload.Replace("2027-10-08", "2099-12-31")), PublicKey);
+
+            foreach (var license in new[] { AvroLicense.NonCommercial, AvroLicense.SmallBusiness, commercial })
+            {
+                var output = NoticeWrittenBy(license, () =>
+                {
+                    AvroLicense.NoticeHandledBy("datalake-iceberg");
+                    AvroConvert.EnsureLicenseNotice();
+                });
+
+                output.Should().BeEmpty();
+            }
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase(" \t")]
+        public void NoticeHandledBy_NullOrBlankProduct_Throws(string product)
+        {
+            FluentActions.Invoking(() => AvroLicense.NoticeHandledBy(product)).Should().ThrowExactly<ArgumentException>();
+        }
+
+        [Test, NonParallelizable]
+        public void NoticeHandledBy_AfterNoticeWasShown_ChangesNothing()
+        {
+            var output = NoticeWrittenBy(null, () =>
+            {
+                AvroConvert.EnsureLicenseNotice();
+                AvroLicense.NoticeHandledBy("datalake-iceberg");
+                AvroConvert.EnsureLicenseNotice();
+            });
+
+            output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Should().HaveCount(1);
+        }
+
+        [Test, NonParallelizable]
+        public void ResetLicenseNoticeForTesting_ClearsNoticeHandled()
+        {
+            var output = NoticeWrittenBy(null, () =>
+            {
+                AvroLicense.NoticeHandledBy("datalake-iceberg");
+                AvroConvert.EnsureLicenseNotice();
+                AvroConvert.ResetLicenseNoticeForTesting();
+                AvroConvert.EnsureLicenseNotice();
+            });
+
+            output.Should().StartWith("[AvroConvert] ").And.Contain("AvroConvert.License");
+        }
+
         [Test]
         public void Declaration_DoesNotAffectSerialization()
         {

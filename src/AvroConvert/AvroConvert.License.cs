@@ -42,6 +42,27 @@ namespace SolTechnology.Avro
         /// <exception cref="ArgumentException">The value is not an AvroConvert licence key.</exception>
         public static AvroLicense Commercial(string licenseKey) => Parse(licenseKey, Convert.FromBase64String(SigningPublicKey));
 
+        /// <summary>
+        /// For a product that bundles AvroConvert and shows its own licence notice: AvroConvert does not write its
+        /// notice when no licence is declared, so the user sees one notice instead of two.
+        /// </summary>
+        /// <remarks>
+        /// Covers only the undeclared case: a licence declared through <see cref="AvroConvert.License"/> or
+        /// <c>AVROCONVERT_LICENSE</c> is checked as usual and a problem with it still gives the notice.
+        /// Call it before the first use of AvroConvert; after the notice was written it changes nothing.
+        /// </remarks>
+        /// <param name="product">Name of the product that shows the notice, e.g. <c>datalake-iceberg</c>.</param>
+        /// <exception cref="ArgumentException"><paramref name="product"/> is null, empty or white space.</exception>
+        public static void NoticeHandledBy(string product)
+        {
+            if (string.IsNullOrWhiteSpace(product))
+            {
+                throw new ArgumentException("The name of the product that shows the licence notice is required.", nameof(product));
+            }
+
+            AvroConvert.MarkLicenseNoticeHandled();
+        }
+
         public AvroLicenseKind Kind { get; }
 
         /// <summary>Licence number printed on the certificate; null for the free licences.</summary>
@@ -173,6 +194,7 @@ namespace SolTechnology.Avro
     {
         private static AvroLicense _license;
         private static int _noticeShown;
+        private static int _noticeHandled;
 
         /// <summary>
         /// Declares the licence this application relies on (see <see cref="AvroLicense"/>). Optional; when not set,
@@ -199,7 +221,8 @@ namespace SolTechnology.Avro
                 return;
             }
 
-            var message = LicenseNotice(License, ReleaseDate);
+            var license = License;
+            var message = license == null && Volatile.Read(ref _noticeHandled) != 0 ? null : LicenseNotice(license, ReleaseDate);
             if (Interlocked.Exchange(ref _noticeShown, 1) != 0 || message == null)
             {
                 return;
@@ -216,7 +239,14 @@ namespace SolTechnology.Avro
         }
 
         /// <summary>Allows tests to observe the notice again within the same process.</summary>
-        internal static void ResetLicenseNoticeForTesting() => Volatile.Write(ref _noticeShown, 0);
+        internal static void ResetLicenseNoticeForTesting()
+        {
+            Volatile.Write(ref _noticeHandled, 0);
+            Volatile.Write(ref _noticeShown, 0);
+        }
+
+        /// <summary>Another product shows the notice for an undeclared licence, see <see cref="AvroLicense.NoticeHandledBy"/>.</summary>
+        internal static void MarkLicenseNoticeHandled() => Volatile.Write(ref _noticeHandled, 1);
 
         internal static string LicenseNotice(AvroLicense license, DateOnly releaseDate)
         {

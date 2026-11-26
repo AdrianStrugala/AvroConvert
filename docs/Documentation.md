@@ -386,6 +386,14 @@ The same can be done without code changes through the `AVROCONVERT_LICENSE` envi
 An invalid or expired key only brings the notice back; nothing stops working. Versions released during the
 subscription stay licensed for ever.
 
+A product that bundles AvroConvert and shows its own licence notice calls `AvroLicense.NoticeHandledBy` before the
+first use, so its users see one notice instead of two. It covers only the case where no licence is declared; a declared
+licence with a problem still gives the AvroConvert notice:
+
+```csharp
+AvroLicense.NoticeHandledBy("datalake-iceberg");
+```
+
 ### Options reference
 
 | Option | Default | Description |

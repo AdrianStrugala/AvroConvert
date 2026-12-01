@@ -388,7 +388,7 @@ subscription stay licensed for ever.
 
 A product that bundles AvroConvert and shows its own licence notice calls `AvroLicense.NoticeHandledBy` before the
 first use, so its users see one notice instead of two. It covers only the case where no licence is declared; a declared
-licence with a problem still gives the AvroConvert notice:
+licence with a problem still gives the AvroConvert notice, starting with `[AvroConvert, bundled in <product>]`:
 
 ```csharp
 AvroLicense.NoticeHandledBy("datalake-iceberg");

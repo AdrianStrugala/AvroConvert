@@ -278,7 +278,23 @@ namespace AvroConvertUnitTests
                 AvroConvert.EnsureLicenseNotice();
             });
 
-            output.Should().StartWith("[AvroConvert] ").And.Contain(notice);
+            output.Should().StartWith("[AvroConvert, bundled in datalake-iceberg] ").And.Contain(notice);
+        }
+
+        [Test, NonParallelizable]
+        public void NoticeHandledBy_SeveralProducts_NamesTheFirstTrimmed()
+        {
+            using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var license = AvroLicense.Parse(IssueKey(Payload, other), PublicKey);
+
+            var output = NoticeWrittenBy(license, () =>
+            {
+                AvroLicense.NoticeHandledBy("  datalake-iceberg ");
+                AvroLicense.NoticeHandledBy("another-product");
+                AvroConvert.EnsureLicenseNotice();
+            });
+
+            output.Should().StartWith("[AvroConvert, bundled in datalake-iceberg] ");
         }
 
         [Test, NonParallelizable]

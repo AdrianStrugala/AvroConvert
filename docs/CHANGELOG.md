@@ -2,7 +2,7 @@
 
 - A commercial licence key covers AvroConvert only when it is issued for AvroConvert: its `product` is `avroconvert` or its `products` list contains it. A key for another SolTechnology product gives a notice. One key can list several products (bundles); `AvroLicense.Products` shows them
 - Removed the internal `LicenseCoveredBy` for SolTechnology.DataLake; a product that includes AvroConvert passes its licence through `AvroConvert.License`
-- `AvroLicense.NoticeHandledBy(product)` for a product that includes AvroConvert and shows its own licence notice: the AvroConvert notice about a missing declaration is not written; a declared licence with a problem still gives a notice
+- `AvroLicense.NoticeHandledBy(product)` for a product that includes AvroConvert and shows its own licence notice: the AvroConvert notice about a missing declaration is not written; a declared licence with a problem still gives a notice, which names the product (`[AvroConvert, bundled in <product>]`)
 
 **v. 4.0.0 (11.11.26)**
 

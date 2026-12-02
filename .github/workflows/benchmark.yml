@@ -1,0 +1,34 @@
+name: Benchmark
+
+# Runs benchmarks/LibrariesBenchmark on a GitHub-hosted Linux x64 runner. Shared VMs are noisy:
+# compare the ratios between libraries, not the absolute times with other machines.
+on:
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: "BenchmarkDotNet filter"
+        default: "*Libraries*"
+
+jobs:
+  libraries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
+    - name: Smoke
+      working-directory: benchmarks/LibrariesBenchmark
+      run: dotnet run -c Release -- smoke
+    - name: Benchmark
+      working-directory: benchmarks/LibrariesBenchmark
+      env:
+        AVROCONVERT_LICENSE: NonCommercial
+      run: dotnet run -c Release --no-build -- --filter '${{ inputs.filter }}' --artifacts ./artifacts-linux
+    - uses: actions/upload-artifact@v4
+      with:
+        name: libraries-benchmark-linux-x64
+        path: benchmarks/LibrariesBenchmark/artifacts-linux/results/

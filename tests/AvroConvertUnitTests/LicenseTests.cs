@@ -8,6 +8,9 @@ using NUnit.Framework;
 
 namespace AvroConvertUnitTests
 {
+    // The licence and its once-per-process notice are static: any other test that serializes can write the notice
+    // between a reset and the act, so the whole fixture runs alone (a method-level attribute only orders its siblings).
+    [NonParallelizable]
     public class LicenseTests
     {
         private static readonly ECDsa SigningKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);

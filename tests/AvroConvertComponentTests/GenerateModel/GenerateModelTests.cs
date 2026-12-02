@@ -1159,6 +1159,75 @@ namespace AvroConvertComponentTests.GenerateModel
             WithoutDefaults(AvroSchema.Create<GeneratedMoney.Payment>().Json).Should().Be(WithoutDefaults(AvroSchema.Parse(MoneySchema).Json));
         }
 
+        // Four .avsc files: Customer and Order refer to each other, Customer uses an enum and a fixed of other files,
+        // Order defines the enum again in place.
+        private const string CustomerFile = @"{""type"":""record"",""name"":""Customer"",""namespace"":""shop"",""fields"":[
+            {""name"":""Id"",""type"":""int""},{""name"":""Orders"",""type"":{""type"":""array"",""items"":""shop.Order""}},
+            {""name"":""Tier"",""type"":""shop.Tier"",""default"":""Gold""},{""name"":""Hash"",""type"":""shop.Md5""}]}";
+        private const string OrderFile = @"{""type"":""record"",""name"":""Order"",""namespace"":""shop"",""fields"":[
+            {""name"":""Id"",""type"":""int""},{""name"":""Buyer"",""type"":[""null"",""shop.Customer""],""default"":null},
+            {""name"":""Tier"",""type"":{""type"":""enum"",""name"":""Tier"",""namespace"":""shop"",""symbols"":[""Silver"",""Gold""]}}]}";
+        private const string TierFile = @"{""type"":""enum"",""name"":""Tier"",""namespace"":""shop"",""symbols"":[""Silver"",""Gold""]}";
+        private const string Md5File = @"{""type"":""fixed"",""name"":""Md5"",""namespace"":""shop"",""size"":16}";
+
+        [Test]
+        public void GenerateModel_SchemasReferringToEachOther_TypesFromOtherSchemasAreResolved()
+        {
+            var model = AvroConvert.GenerateModel(new[] { CustomerFile, OrderFile, TierFile, Md5File });
+
+            model.Should().Contain("\tpublic Order[] Orders { get; set; }\r\n");
+            model.Should().Contain("\tpublic Customer? Buyer { get; set; }\r\n", "a reference back to the first schema");
+            model.Should().Contain("\t[AvroFixed(16, \"Md5\", \"shop\")]\r\n\t[DataMember]\r\n\tpublic byte[] Hash { get; set; }\r\n", "a fixed of another schema");
+            model.Should().Contain("\t[DefaultValue(\"Gold\")]\r\n\t[DataMember]\r\n\tpublic Tier Tier { get; set; }\r\n", "an enum of another schema");
+        }
+
+        [Test]
+        public void GenerateModel_TypeDefinedInTwoSchemas_IsGeneratedOnce()
+        {
+            var model = AvroConvert.GenerateModel(new[] { CustomerFile, OrderFile, TierFile, Md5File });
+
+            System.Text.RegularExpressions.Regex.Matches(model, "public enum Tier").Count.Should().Be(1);
+            model.Should().NotContain("shopTier");
+        }
+
+        [Test]
+        public void GenerateModel_OneSchemaWithoutTheOthers_ReferencesStayNames()
+        {
+            // The same as before 4.0.1: the fixed is unknown, so it is taken for a record.
+            AvroConvert.GenerateModel(new[] { CustomerFile }).Should().Be(AvroConvert.GenerateModel(CustomerFile));
+        }
+
+        [Test]
+        public void GenerateModel_NoSchemas_Throws()
+        {
+            var act = () => AvroConvert.GenerateModel(Array.Empty<string>());
+
+            act.Should().Throw<ArgumentException>();
+        }
+
+        [Test]
+        public void GeneratedModel_FromSchemasReferringToEachOther_GivesBackTheSameSchemaAndData()
+        {
+            // The classes in GeneratedShopFiles are the output of GenerateModel(CustomerFile, OrderFile, TierFile, Md5File).
+            const string selfContained = @"{""type"":""record"",""name"":""Customer"",""namespace"":""shop"",""fields"":[
+                {""name"":""Id"",""type"":""int""},
+                {""name"":""Orders"",""type"":{""type"":""array"",""items"":{""type"":""record"",""name"":""Order"",""fields"":[
+                    {""name"":""Id"",""type"":""int""},{""name"":""Buyer"",""type"":[""null"",""Customer""],""default"":null},
+                    {""name"":""Tier"",""type"":{""type"":""enum"",""name"":""Tier"",""symbols"":[""Silver"",""Gold""]}}]}}},
+                {""name"":""Tier"",""type"":""Tier"",""default"":""Gold""},
+                {""name"":""Hash"",""type"":{""type"":""fixed"",""name"":""Md5"",""size"":16}}]}";
+            AvroSchema.Create<GeneratedShopFiles.Customer>().CanonicalForm.Should().Be(AvroSchema.Parse(selfContained).CanonicalForm);
+
+            var customer = new GeneratedShopFiles.Customer
+            {
+                Id = 1, Tier = GeneratedShopFiles.Tier.Gold, Hash = new byte[16],
+                Orders = new[] { new GeneratedShopFiles.Order { Id = 7, Tier = GeneratedShopFiles.Tier.Silver } }
+            };
+            var back = AvroConvert.Deserialize<GeneratedShopFiles.Customer>(AvroConvert.Serialize(customer));
+
+            back.Should().BeEquivalentTo(customer);
+        }
+
         [Test]
         public void GenerateClass_FixedBranchOfAUnion_KeepsTheFixed()
         {
@@ -1382,3 +1451,46 @@ namespace AvroConvertComponentTests.GenerateModel.GeneratedMoney
         public byte[] hash { get; set; }
     }
 }
+
+#nullable enable annotations
+namespace AvroConvertComponentTests.GenerateModel.GeneratedShopFiles
+{
+    using System.ComponentModel;
+    using System.Runtime.Serialization;
+    using SolTechnology.Avro.Infrastructure.Attributes;
+
+    // Output of GenerateModel(CustomerFile, OrderFile, TierFile, Md5File), as it is.
+    [DataContract(Namespace = "shop")]
+    public class Customer
+    {
+        [DataMember]
+        public int Id { get; set; }
+        [DataMember]
+        public Order[] Orders { get; set; }
+        [DefaultValue("Gold")]
+        [DataMember]
+        public Tier Tier { get; set; }
+        [AvroFixed(16, "Md5", "shop")]
+        [DataMember]
+        public byte[] Hash { get; set; }
+    }
+
+    [DataContract(Namespace = "shop")]
+    public class Order
+    {
+        [DataMember]
+        public int Id { get; set; }
+        [DataMember]
+        public Customer? Buyer { get; set; }
+        [DataMember]
+        public Tier Tier { get; set; }
+    }
+
+    [DataContract(Namespace = "shop")]
+    public enum Tier
+    {
+        Silver,
+        Gold
+    }
+}
+#nullable restore

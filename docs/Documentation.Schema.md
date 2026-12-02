@@ -232,6 +232,15 @@ types, the position of `null` in unions and `doc` (`[Description]`). The code co
 `<Nullable>enable`. Exceptions: `error` becomes `record`; in array items and map values `null` goes first and `decimal`
 on `fixed` becomes `decimal` on `bytes`. These read and write the same data.
 
+Schemas split into several `.avsc` files, which use records, enums or fixed types from each other (also both ways):
+
+```csharp
+var files = Directory.GetFiles("schemas", "*.avsc").Select(File.ReadAllText);
+string code = AvroConvert.GenerateModel(files);   // one model, in any order
+```
+
+A type defined in more than one file is generated once. The CLI does the same: `avroconvert compile schema *.avsc src/Generated`.
+
 ### AvroSchema
 
 `AvroSchema` is a parsed, immutable schema with its identity (canonical form, fingerprints) and the schema evolution

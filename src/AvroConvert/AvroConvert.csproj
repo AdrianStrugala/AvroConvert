@@ -38,6 +38,12 @@
 			<_Parameter1>CoreBenchmarks</_Parameter1>
 		</AssemblyAttribute>
 	</ItemGroup>
+	<!-- The CLI tool ships with its own copy of AvroConvert: compile writes one C# file per input from one model. -->
+	<ItemGroup>
+		<AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+			<_Parameter1>avroconvert</_Parameter1>
+		</AssemblyAttribute>
+	</ItemGroup>
 
 	<!-- Read by AvroConvert.ReleaseDate: a commercial subscription covers every version released before it ended. -->
 	<ItemGroup>

@@ -36,7 +36,7 @@ avroconvert compile schema data.avro -                                   # the s
 curl -s $SCHEMA_REGISTRY_URL/subjects/orders-value/versions/latest/schema | avroconvert compile schema - -
 ```
 
-One `.cs` file per input, named after the top-level record. Avro IDL protocols are not supported.
+One `.cs` file per input, named after the top-level record. The inputs are one model: a schema can use a record, enum or fixed defined in another input (also both ways), and a type defined in several inputs is written only in the first one. Avro IDL protocols are not supported.
 
 ## tojson and getschema: look into an .avro file
 

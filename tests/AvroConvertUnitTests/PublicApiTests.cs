@@ -77,6 +77,7 @@ namespace AvroConvertUnitTests
             "T DeserializeHeadless<T>(ReadOnlySpan<Byte>, AvroSchema, AvroSchema, AvroConvertOptions)",
             "String GenerateModel(AvroSchema)",
             "String GenerateModel(Byte[])",
+            "String GenerateModel(IEnumerable<String>)",
             "String GenerateSchema(Type)",
             "String GenerateSchema(Type, AvroConvertOptions)",
             "IReadOnlyDictionary<String, Byte[]> GetMetadata(Byte[])",

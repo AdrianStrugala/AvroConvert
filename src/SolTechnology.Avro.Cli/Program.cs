@@ -103,20 +103,33 @@ public static class Program
 
             var all = parse.GetValue(paths)!;
             var outputDir = all[^1];
-            foreach (var input in all[..^1])
+            var inputs = all[..^1];
+            var schemas = inputs.Select(input =>
             {
                 var bytes = ReadInput(input);
-                var code = IsContainerFile(bytes) ? AvroConvert.GenerateModel(bytes) : AvroConvert.GenerateModel(Encoding.UTF8.GetString(bytes));
+                return IsContainerFile(bytes) ? AvroConvert.GetSchema(bytes) : Encoding.UTF8.GetString(bytes);
+            }).ToList();
+            // One model of all inputs: a schema can use a type defined in another input file.
+            var codes = new SolTechnology.Avro.Features.GenerateModel.GenerateModel().FromAvroSchemasEach(schemas);
+            for (var i = 0; i < inputs.Length; i++)
+            {
+                if (codes[i].Length == 0)
+                {
+                    if (outputDir != "-")
+                    {
+                        output.WriteLine($"No new types in {inputs[i]}: all of them are defined in an earlier input");
+                    }
+                    continue;
+                }
                 if (outputDir == "-")
                 {
-                    output.WriteLine(code);
+                    output.WriteLine(codes[i]);
                     continue;
                 }
 
                 Directory.CreateDirectory(outputDir);
-                var schemaJson = IsContainerFile(bytes) ? AvroConvert.GetSchema(bytes) : Encoding.UTF8.GetString(bytes);
-                var path = Path.Combine(outputDir, FileNameFor(schemaJson, input) + ".cs");
-                File.WriteAllText(path, code);
+                var path = Path.Combine(outputDir, FileNameFor(schemas[i], inputs[i]) + ".cs");
+                File.WriteAllText(path, codes[i]);
                 output.WriteLine($"Written to {Path.GetFullPath(path)}");
             }
 

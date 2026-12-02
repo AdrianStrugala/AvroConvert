@@ -13,7 +13,10 @@
 * Required Notice: Copyright Adrian Strugała (https://soltechnology.dev)
 */
 #endregion
+using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using SolTechnology.Avro.Features.GenerateModel;
 using System.Diagnostics.CodeAnalysis;
 using SolTechnology.Avro.Infrastructure;
@@ -41,6 +44,20 @@ namespace SolTechnology.Avro
         public static string GenerateModel(AvroSchema schema)
         {
             return GenerateModel(schema.Json);
+        }
+
+        /// <summary>
+        /// Generates C# .NET classes from several AVRO schemas (JSON), e.g. .avsc files that use records, enums or fixed types
+        /// defined in each other, in any order and also both ways. A type defined in more than one schema is generated once.
+        /// </summary>
+        /// <remarks>
+        /// Takes JSON, not <see cref="AvroSchema"/>: a schema that uses a type from another file is not complete on its own.
+        /// </remarks>
+        [RequiresUnreferencedCode(AotMessages.Reflection), RequiresDynamicCode(AotMessages.DynamicCode)]
+        public static string GenerateModel(IEnumerable<string> schemas)
+        {
+            ArgumentNullException.ThrowIfNull(schemas);
+            return new GenerateModel().FromAvroSchemas(schemas.ToList());
         }
 
         /// <summary>

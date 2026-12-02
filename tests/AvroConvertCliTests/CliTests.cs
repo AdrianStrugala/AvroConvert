@@ -150,6 +150,24 @@ namespace AvroConvertCliTests
         }
 
         [Test]
+        public async Task Compile_InputsReferringToEachOther_OneModelOneFilePerInput()
+        {
+            var customer = File("customer.avsc", """{"type":"record","name":"Customer","namespace":"shop","fields":[{"name":"Orders","type":{"type":"array","items":"shop.Order"}},{"name":"Hash","type":"shop.Md5"}]}""");
+            var order = File("order.avsc", """{"type":"record","name":"Order","namespace":"shop","fields":[{"name":"Buyer","type":["null","shop.Customer"],"default":null},{"name":"Hash","type":{"type":"fixed","name":"Md5","size":16}}]}""");
+            var md5 = File("md5.avsc", """{"type":"fixed","name":"Md5","namespace":"shop","size":16}""");
+            var target = Path.Combine(_dir, "Generated");
+
+            var (code, output, _) = await Run("compile", "schema", customer, order, md5, target);
+
+            code.Should().Be(0);
+            var customerCode = System.IO.File.ReadAllText(Path.Combine(target, "Customer.cs"));
+            customerCode.Should().Contain("public Order[] Orders").And.Contain("[AvroFixed(16, \"Md5\", \"shop\")]").And.NotContain("class Order");
+            System.IO.File.ReadAllText(Path.Combine(target, "Order.cs")).Should().Contain("public Customer? Buyer").And.NotContain("class Customer");
+            System.IO.File.Exists(Path.Combine(target, "Md5.cs")).Should().BeFalse();
+            output.Should().Contain("No new types in").And.Contain("md5.avsc");
+        }
+
+        [Test]
         public async Task Compile_Protocol_IsAnError()
         {
             var (code, _, error) = await Run("compile", "protocol", File("order.avsc", OrderV1), "-");

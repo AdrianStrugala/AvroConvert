@@ -13,6 +13,7 @@
 * Required Notice: Copyright Adrian Strugała (https://soltechnology.dev)
 */
 #endregion
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -51,28 +52,86 @@ namespace SolTechnology.Avro.Features.GenerateModel
             return FromAvroSchema(schema);
         }
 
-        internal string FromAvroSchema(string schema)
+        internal string FromAvroSchema(string schema) => FromAvroSchemas(new[] { schema });
+
+        /// <summary>
+        /// One model of all <paramref name="schemas"/>: a schema can refer to a named type defined in another one, also both
+        /// ways. A type defined in several schemas is generated once.
+        /// </summary>
+        internal string FromAvroSchemas(IReadOnlyList<string> schemas)
+        {
+            var (model, _) = BuildModel(schemas);
+            return WriteCode(model.NetTypes, model);
+        }
+
+        /// <summary>As <see cref="FromAvroSchemas"/>, the code of each schema apart: the types it defines first.</summary>
+        internal IReadOnlyList<string> FromAvroSchemasEach(IReadOnlyList<string> schemas)
+        {
+            var (model, owner) = BuildModel(schemas);
+            return schemas
+                .Select((_, i) => model.NetTypes.Where(type => owner[type] == i).ToList())
+                .Select(types => types.Count == 0 ? "" : WriteCode(types, model))
+                .ToList();
+        }
+
+        private (NetModel.NetModel Model, Dictionary<INetType, int> Owner) BuildModel(IReadOnlyList<string> schemas)
         {
             Initialize();
-
-            JToken json = JToken.Parse(schema, new JsonLoadSettings { CommentHandling = CommentHandling.Ignore });
-            if (json is not JObject and not JArray)
+            if (schemas.Count == 0)
             {
-                throw new InvalidAvroObjectException($"The schema is {json}: there is no record or enum to generate a class for.");
+                throw new ArgumentException("There is no schema to generate a model from.", nameof(schemas));
             }
+
+            var parsed = schemas.Select(schema =>
+            {
+                JToken json = JToken.Parse(schema, new JsonLoadSettings { CommentHandling = CommentHandling.Ignore });
+                if (json is not JObject and not JArray)
+                {
+                    throw new InvalidAvroObjectException($"The schema is {json}: there is no record or enum to generate a class for.");
+                }
+                return json;
+            }).ToList();
 
             NetModel.NetModel model = new NetModel.NetModel();
-            CollectFixed(json, null);
-            // A file of several schemas (or a union at the root) is a JSON array of them.
-            foreach (var root in json is JArray roots ? roots.OfType<JObject>() : new[] { (JObject)json })
+            var owner = new Dictionary<INetType, int>(ReferenceEqualityComparer.Instance);
+            foreach (var json in parsed)
             {
-                Resolve(root, model);
+                CollectFixed(json, null);
             }
+            for (var i = 0; i < parsed.Count; i++)
+            {
+                // A file of several schemas (or a union at the root) is a JSON array of them.
+                foreach (var root in parsed[i] is JArray roots ? roots.OfType<JObject>() : new[] { (JObject)parsed[i] })
+                {
+                    Resolve(root, model);
+                }
+                foreach (var type in model.NetTypes.Where(type => !owner.ContainsKey(type)))
+                {
+                    owner[type] = i;
+                }
+            }
+            RemoveRepeatedDefinitions(model);
             _namespaceHelper.EnsureUniqueNames(model);
             MarkEnumDefaults(model);
+            return (model, owner);
+        }
 
+        /// <summary>The same record or enum (same full name) defined again, e.g. copied into two .avsc files, is generated once.</summary>
+        private static void RemoveRepeatedDefinitions(NetModel.NetModel model)
+        {
+            var seen = new HashSet<string>();
+            model.NetTypes.RemoveAll(type => type switch
+            {
+                NetClass c => !seen.Add("record " + c.AvroNamespace + "." + c.AvroName),
+                NetEnum e => !seen.Add("enum " + e.AvroNamespace + "." + e.AvroName),
+                _ => false
+            });
+        }
+
+        private static string WriteCode(IReadOnlyList<INetType> types, NetModel.NetModel model)
+        {
             StringBuilder sb = new StringBuilder();
-            foreach (INetType ac in model.NetTypes)
+            foreach (INetType ac in types)
             {
                 ac.Write(sb);
             }
@@ -83,7 +142,7 @@ namespace SolTechnology.Avro.Features.GenerateModel
                 sb.Insert(0, usings + "\n");
             }
 
-            if (HasNullableReferences(model))
+            if (HasNullableReferences(types, model))
             {
                 // string? and Item?[] give ["null", T] only where the compiler keeps the annotation, so the file turns it on
                 // whatever the project's <Nullable> is. Annotations only: no warnings about uninitialised members.
@@ -103,10 +162,10 @@ namespace SolTechnology.Avro.Features.GenerateModel
         /// A member type with a nullable reference (string?, Item?, byte[]?, string?[], Dictionary&lt;string,string?&gt;): those
         /// need the annotation context. int? and an enum? are Nullable&lt;T&gt; without it.
         /// </summary>
-        private static bool HasNullableReferences(NetModel.NetModel model)
+        private static bool HasNullableReferences(IEnumerable<INetType> types, NetModel.NetModel model)
         {
             var valueTypes = new HashSet<string>(ValueTypes.Concat(model.NetTypes.OfType<NetEnum>().Select(e => e.Name)));
-            return model.NetTypes.OfType<NetClass>()
+            return types.OfType<NetClass>()
                 .SelectMany(netClass => netClass.Fields)
                 .SelectMany(field => Regex.Matches(field.FieldType, @"([\w\]>]+)\?").Select(match => match.Groups[1].Value))
                 .Any(type => !valueTypes.Contains(type));

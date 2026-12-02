@@ -36,6 +36,9 @@ namespace SolTechnology.Avro.Features.GenerateModel
         private EnumModelResolver _enumResolver;
         private LogicalModelResolver _logicalResolver;
         private Dictionary<string, (int Size, string Name, string Namespace, JObject Definition)> _fixed;
+        // Fixed types by short name, per input schema: the lenient lookup of a short name stays within its own schema.
+        private Dictionary<(int Input, string Name), (int Size, string Name, string Namespace, JObject Definition)> _fixedByShortName;
+        private int _input;
 
         private void Initialize()
         {
@@ -43,6 +46,8 @@ namespace SolTechnology.Avro.Features.GenerateModel
             _enumResolver = new EnumModelResolver();
             _logicalResolver = new LogicalModelResolver();
             _fixed = new Dictionary<string, (int, string, string, JObject)>();
+            _fixedByShortName = new Dictionary<(int, string), (int, string, string, JObject)>();
+            _input = 0;
         }
 
 
@@ -94,12 +99,13 @@ namespace SolTechnology.Avro.Features.GenerateModel
 
             NetModel.NetModel model = new NetModel.NetModel();
             var owner = new Dictionary<INetType, int>(ReferenceEqualityComparer.Instance);
-            foreach (var json in parsed)
+            for (_input = 0; _input < parsed.Count; _input++)
             {
-                CollectFixed(json, null);
+                CollectFixed(parsed[_input], null);
             }
             for (var i = 0; i < parsed.Count; i++)
             {
+                _input = i;
                 // A file of several schemas (or a union at the root) is a JSON array of them.
                 foreach (var root in parsed[i] is JArray roots ? roots.OfType<JObject>() : new[] { (JObject)parsed[i] })
                 {
@@ -110,22 +116,58 @@ namespace SolTechnology.Avro.Features.GenerateModel
                     owner[type] = i;
                 }
             }
-            RemoveRepeatedDefinitions(model);
+            RemoveRepeatedDefinitions(model, owner);
             _namespaceHelper.EnsureUniqueNames(model);
             MarkEnumDefaults(model);
             return (model, owner);
         }
 
-        /// <summary>The same record or enum (same full name) defined again, e.g. copied into two .avsc files, is generated once.</summary>
-        private static void RemoveRepeatedDefinitions(NetModel.NetModel model)
+        /// <summary>
+        /// A record or enum that a later schema defines again (same full name, e.g. copied into two .avsc files) is generated
+        /// once. A different definition under the same full name is an error. Repeats inside one schema are left as before.
+        /// </summary>
+        private static void RemoveRepeatedDefinitions(NetModel.NetModel model, Dictionary<INetType, int> owner)
         {
-            var seen = new HashSet<string>();
-            model.NetTypes.RemoveAll(type => type switch
+            var first = new Dictionary<string, (INetType Type, string Code)>();
+            model.NetTypes.RemoveAll(type =>
             {
-                NetClass c => !seen.Add("record " + c.AvroNamespace + "." + c.AvroName),
-                NetEnum e => !seen.Add("enum " + e.AvroNamespace + "." + e.AvroName),
-                _ => false
+                var fullName = type switch
+                {
+                    NetClass c => "record " + FullName(c.AvroNamespace, c.AvroName),
+                    NetEnum e => "enum " + FullName(e.AvroNamespace, e.AvroName),
+                    _ => null
+                };
+                if (fullName == null)
+                {
+                    return false;
+                }
+
+                var code = Code(type);
+                if (!first.TryGetValue(fullName, out var earlier))
+                {
+                    first[fullName] = (type, code);
+                    return false;
+                }
+                if (owner[earlier.Type] == owner[type])
+                {
+                    return false;
+                }
+                if (earlier.Code != code)
+                {
+                    throw new InvalidAvroObjectException(
+                        $"The {fullName} is defined differently in schema {owner[earlier.Type] + 1} and schema {owner[type] + 1}.");
+                }
+                return true;
             });
+
+            static string FullName(string avroNamespace, string name) => string.IsNullOrEmpty(avroNamespace) ? name : avroNamespace + "." + name;
+
+            static string Code(INetType type)
+            {
+                var sb = new StringBuilder();
+                type.Write(sb);
+                return sb.ToString();
+            }
         }
 
         private static string WriteCode(IReadOnlyList<INetType> types, NetModel.NetModel model)
@@ -214,7 +256,7 @@ namespace SolTechnology.Avro.Features.GenerateModel
                         var shortName = obj["name"].ToString().Split('.').Last();
                         var definition = (obj["size"].Value<int>(), shortName, ownNamespace, obj);
                         _fixed[string.IsNullOrEmpty(ownNamespace) ? shortName : ownNamespace + "." + shortName] = definition;
-                        _fixed.TryAdd(shortName, definition);
+                        _fixedByShortName.TryAdd((_input, shortName), definition);
                     }
                     foreach (var property in obj.Properties())
                     {
@@ -506,11 +548,12 @@ namespace SolTechnology.Avro.Features.GenerateModel
 
         private (int Size, string Name, string Namespace, JObject Definition)? FindFixed(string name, string enclosingNamespace)
         {
-            if (!name.Contains('.') && !string.IsNullOrEmpty(enclosingNamespace) && _fixed.TryGetValue(enclosingNamespace + "." + name, out var inNamespace))
+            var fullName = name.Contains('.') || string.IsNullOrEmpty(enclosingNamespace) ? name : enclosingNamespace + "." + name;
+            if (_fixed.TryGetValue(fullName, out var exact))
             {
-                return inNamespace;
+                return exact;
             }
-            return _fixed.TryGetValue(name, out var definition) ? definition : null;
+            return _fixedByShortName.TryGetValue((_input, name), out var definition) ? definition : null;
         }
 
         /// <summary>A fixed is a byte[] with [AvroFixed]; a decimal on a fixed is a decimal with [AvroFixed] and [AvroDecimal].</summary>

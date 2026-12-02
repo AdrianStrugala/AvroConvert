@@ -1206,6 +1206,44 @@ namespace AvroConvertComponentTests.GenerateModel
         }
 
         [Test]
+        public void GenerateModel_EnumsOfOneNameInTwoNamespaces_BothAreGenerated()
+        {
+            const string a = @"{""type"":""record"",""name"":""A"",""namespace"":""com.a"",""fields"":[{""name"":""s"",""type"":{""type"":""enum"",""name"":""Status"",""symbols"":[""ON"",""OFF""]}}]}";
+            const string b = @"{""type"":""record"",""name"":""B"",""namespace"":""com.b"",""fields"":[{""name"":""s"",""type"":{""type"":""enum"",""name"":""Status"",""symbols"":[""RED"",""GREEN""]}}]}";
+
+            var model = AvroConvert.GenerateModel(new[] { a, b });
+
+            model.Should().Contain("[DataContract(Name = \"Status\", Namespace = \"com.a\")]\r\npublic enum comaStatus\r\n{\r\n\tON,\r\n\tOFF\r\n}");
+            model.Should().Contain("[DataContract(Name = \"Status\", Namespace = \"com.b\")]\r\npublic enum combStatus\r\n{\r\n\tRED,\r\n\tGREEN\r\n}");
+            model.Should().Contain("public comaStatus s { get; set; }").And.Contain("public combStatus s { get; set; }");
+        }
+
+        [Test]
+        public void GenerateModel_OneFullNameDefinedDifferentlyInTwoSchemas_Throws()
+        {
+            const string a = @"{""type"":""record"",""name"":""A"",""fields"":[{""name"":""s"",""type"":{""type"":""enum"",""name"":""Status"",""symbols"":[""ON"",""OFF""]}}]}";
+            const string b = @"{""type"":""record"",""name"":""B"",""fields"":[{""name"":""s"",""type"":{""type"":""enum"",""name"":""Status"",""symbols"":[""RED"",""GREEN""]}}]}";
+
+            var act = () => AvroConvert.GenerateModel(new[] { a, b });
+
+            act.Should().Throw<Exception>().WithMessage("The enum Status is defined differently in schema 1 and schema 2.");
+        }
+
+        [Test]
+        public void GenerateModel_FixedOfAnotherSchema_DoesNotTakeAShortNameOfThisOne()
+        {
+            const string a = @"{""type"":""record"",""name"":""A"",""namespace"":""com.a"",""fields"":[{""name"":""id"",""type"":{""type"":""fixed"",""name"":""Id"",""size"":16}}]}";
+            const string b = @"{""type"":""record"",""name"":""B"",""namespace"":""com.b"",""fields"":[
+                {""name"":""first"",""type"":{""type"":""record"",""name"":""Id"",""fields"":[{""name"":""v"",""type"":""string""}]}},
+                {""name"":""second"",""type"":[""null"",""Id""]}]}";
+
+            var model = AvroConvert.GenerateModel(new[] { a, b });
+
+            model.Should().Contain("\t[DataMember]\r\n\tpublic Id? second { get; set; }\r\n");
+            model.Should().Contain("\t[AvroFixed(16, \"Id\", \"com.a\")]\r\n\t[DataMember]\r\n\tpublic byte[] id { get; set; }\r\n");
+        }
+
+        [Test]
         public void GeneratedModel_FromSchemasReferringToEachOther_GivesBackTheSameSchemaAndData()
         {
             // The classes in GeneratedShopFiles are the output of GenerateModel(CustomerFile, OrderFile, TierFile, Md5File).

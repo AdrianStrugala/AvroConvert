@@ -239,7 +239,7 @@ var files = Directory.GetFiles("schemas", "*.avsc").Select(File.ReadAllText);
 string code = AvroConvert.GenerateModel(files);   // one model, in any order
 ```
 
-A type defined in more than one file is generated once. The CLI does the same: `avroconvert compile schema *.avsc src/Generated`.
+A type defined in more than one file is generated once; the same full name with a different definition is an error. The CLI does the same: `avroconvert compile schema *.avsc src/Generated`.
 
 ### AvroSchema
 

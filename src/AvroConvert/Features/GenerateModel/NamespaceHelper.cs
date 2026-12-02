@@ -62,7 +62,32 @@ namespace SolTechnology.Avro.Features.GenerateModel
 
                 //deduplicate enums
                 var netEnums = netTypes.OfType<NetEnum>().ToList();
-                if (netEnums.Any())
+                if (netEnums.Select(e => Namespace(e.AvroNamespace)).Distinct().Count() > 1)
+                {
+                    // Enums of one name in several namespaces (e.g. from two schemas) are different types: named like classes.
+                    foreach (var sameNamespace in netEnums.GroupBy(e => Namespace(e.AvroNamespace)))
+                    {
+                        var ns = sameNamespace.Key;
+                        var kept = sameNamespace.First();
+                        foreach (var netEnum in sameNamespace.Skip(1))
+                        {
+                            model.NetTypes.Remove(netEnum);
+                        }
+                        if (string.IsNullOrWhiteSpace(ns))
+                        {
+                            continue;
+                        }
+
+                        foreach (var avroField in model.NetTypes.OfType<NetClass>().ToList()
+                                     .SelectMany(c => c.Fields.Concat(c.Fields.SelectMany(f => f.UnionMembers)))
+                                     .Where(f => ElementType(f.FieldType) == kept.Name && f.Namespace == ns))
+                        {
+                            avroField.FieldType = ns + avroField.FieldType;
+                        }
+                        kept.Name = ns + kept.Name;
+                    }
+                }
+                else if (netEnums.Any())
                 {
                     foreach (var netEnum in netEnums)
                     {
@@ -72,6 +97,8 @@ namespace SolTechnology.Avro.Features.GenerateModel
                 }
             }
         }
+
+        private static string Namespace(string avroNamespace) => (avroNamespace ?? "").Replace(".", "");
 
         /// <summary>The type an array or a nullable is of: <c>Id</c> for <c>Id</c>, <c>Id?</c>, <c>Id[]</c>, <c>Id[]?</c>, <c>Id?[][]</c>.</summary>
         private static string ElementType(string fieldType)
